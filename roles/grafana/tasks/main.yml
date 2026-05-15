@@ -1,0 +1,67 @@
+- name: Создать каталоги для Grafana
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - "{{ grafana_dir }}"
+    - "{{ grafana_data_dir }}"
+    - "{{ grafana_config_dir }}"
+  tags: prepare
+
+- name: Установить права на папку data для Grafana
+  file:
+    path: "{{ grafana_data_dir }}"
+    owner: 472
+    group: 472
+    recurse: yes
+  tags: prepare
+
+- name: Установить зависимости Docker
+  apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: yes
+  tags: prepare
+
+- name: Установить Docker через snap
+  snap:
+    name: docker
+    state: present
+  tags: prepare
+
+- name: Запустить и включить docker.service
+  systemd:
+    name: snap.docker.dockerd
+    state: started
+    enabled: true
+  tags: prepare
+
+- name: Создать конфиг grafana.ini из шаблона
+  template:
+    src: grafana.ini.j2
+    dest: "{{ grafana_config_dir }}/grafana.ini"
+  tags: configure
+
+- name: Создать docker-compose.yml из шаблона
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ grafana_dir }}/docker-compose.yml"
+  tags: configure
+
+- name: Запустить Grafana через docker compose
+  shell: docker compose -f {{ grafana_dir }}/docker-compose.yml up -d
+  tags: start
+
+- name: Проверить что Grafana отвечает
+  uri:
+    url: "http://{{ domain }}:{{ http_port }}/api/health"
+    status_code: 200
+  register: result
+  until: result.status == 200
+  retries: 5
+  delay: 5
+  tags: check
